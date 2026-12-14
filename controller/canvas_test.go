@@ -600,13 +600,17 @@ func verifyCanvasSessionBoundary(t *testing.T, db *gorm.DB, client canvasTestCli
 	unauthenticated.accessToken = ""
 	assert.Equal(t, http.StatusUnauthorized, unauthenticated.request(http.MethodPost, endpoint, "", nil).Code)
 	assert.Equal(t, http.StatusUnauthorized, unauthenticated.request(http.MethodGet, "/api/canvas/storage/projects", "", nil).Code)
-	pat := "12345678901234567890123456789012"
-	require.NoError(t, db.Model(&model.User{}).Where("id = ?", client.userID).Update("access_token", pat).Error)
-	unauthenticated.accessToken = pat
+	legacyToken := "12345678901234567890123456789012"
+	require.NoError(t, db.Model(&model.User{}).Where("id = ?", client.userID).Update("access_token", legacyToken).Error)
+	unauthenticated.accessToken = legacyToken
+	legacyStatus, legacyCode := http.StatusForbidden, "AUTH_SESSION_REQUIRED"
+	if model.LegacyAccessTokensRetired(common.GetTimestamp()) {
+		legacyStatus, legacyCode = http.StatusUnauthorized, "ACCESS_TOKEN_LEGACY_RETIRED"
+	}
 	response := unauthenticated.request(http.MethodPost, endpoint, "", nil)
-	assert.Equal(t, http.StatusUnauthorized, response.Code)
-	assert.Contains(t, response.Body.String(), "ACCESS_TOKEN_LEGACY_RETIRED")
-	assert.Equal(t, http.StatusUnauthorized, unauthenticated.request(http.MethodGet, "/api/canvas/storage/projects", "", nil).Code)
+	assert.Equal(t, legacyStatus, response.Code)
+	assert.Contains(t, response.Body.String(), legacyCode)
+	assert.Equal(t, legacyStatus, unauthenticated.request(http.MethodGet, "/api/canvas/storage/projects", "", nil).Code)
 	personalKey := model.AccessTokenPrefix + strings.Repeat("a", 43)
 	personalToken := model.UserAccessToken{UserId: client.userID, Name: "Canvas boundary", TokenHash: model.AccessTokenFingerprint(personalKey), TokenHint: model.AccessTokenHint(personalKey), Scopes: `[]`, ExpiresAt: common.GetTimestamp() + 3600}
 	require.NoError(t, db.Create(&personalToken).Error)
