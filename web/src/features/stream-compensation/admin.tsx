@@ -25,10 +25,13 @@ import { DataTablePagination, StaticDataTable } from '@/components/data-table'
 import { Dialog } from '@/components/dialog'
 import { ErrorState } from '@/components/error-state'
 import { LoadingState } from '@/components/loading-state'
+import { MultiSelect } from '@/components/multi-select'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
+import { getGroups } from '@/features/users/api'
+import { requireServerSuccess } from '@/lib/server-error-message'
 
 import {
   getCompensationData,
@@ -44,12 +47,19 @@ export function CompensationAdmin(props: { batchesOnly?: boolean } = {}) {
   const mutation = useCompensationMutation()
   const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: 10 })
   const [selected, setSelected] = useState<number | null>(null)
+  const [groupDraft, setGroupDraft] = useState<string[] | null>(null)
   const settings = useQuery({
     queryKey: ['stream-compensation', 'admin-settings'],
     queryFn: () =>
-      getCompensationData<{ enabled: boolean; settled_until: number }>(
-        '/admin/settings'
-      ),
+      getCompensationData<{
+        enabled: boolean
+        settled_until: number
+        allowed_groups: string[]
+      }>('/admin/settings'),
+  })
+  const groups = useQuery({
+    queryKey: ['groups'],
+    queryFn: async () => requireServerSuccess(await getGroups()),
   })
   const batches = useQuery({
     queryKey: ['stream-compensation', 'batches', pagination],
@@ -78,6 +88,14 @@ export function CompensationAdmin(props: { batchesOnly?: boolean } = {}) {
   if (settings.isError) {
     return <ErrorState onRetry={() => void settings.refetch()} />
   }
+  const savedGroups = settings.data.allowed_groups ?? []
+  const selectedGroups = groupDraft ?? savedGroups
+  const groupsChanged =
+    selectedGroups.length !== savedGroups.length ||
+    selectedGroups.some((group) => !savedGroups.includes(group))
+  const groupOptions = [
+    ...new Set([...(groups.data?.data ?? []), ...savedGroups]),
+  ].sort()
   return (
     <div className='space-y-5'>
       <div className='bg-muted/30 flex flex-wrap items-center justify-between gap-4 rounded-xl border p-5'>
@@ -109,10 +127,57 @@ export function CompensationAdmin(props: { batchesOnly?: boolean } = {}) {
               'Only client_gone and confirmed abnormal EOF with zero cache qualify. All credits go to personal balances.'
             )}
           </p>
+          <div className='max-w-xl space-y-2 border-t pt-3'>
+            <Label htmlFor='compensation-groups'>
+              {t('Compensation groups')}
+            </Label>
+            <p className='text-muted-foreground text-sm'>
+              {t(
+                'Matches the group billed for each request. Leave empty to include all groups.'
+              )}
+            </p>
+            {groups.isError && (
+              <ErrorState onRetry={() => void groups.refetch()} />
+            )}
+            <div className='flex flex-wrap items-center gap-2'>
+              <MultiSelect
+                id='compensation-groups'
+                className='min-w-48 flex-1'
+                options={groupOptions.map((group) => ({
+                  label: group,
+                  value: group,
+                }))}
+                selected={selectedGroups}
+                onChange={setGroupDraft}
+                disabled={!groups.isSuccess || mutation.isPending}
+                placeholder={t('Select groups')}
+              />
+              <Button
+                variant='outline'
+                disabled={
+                  !groups.isSuccess || !groupsChanged || mutation.isPending
+                }
+                onClick={() =>
+                  mutation.mutate(
+                    {
+                      path: '/admin/settings',
+                      method: 'put',
+                      body: { allowed_groups: selectedGroups },
+                    },
+                    { onSuccess: () => setGroupDraft(null) }
+                  )
+                }
+              >
+                {t('Save Changes')}
+              </Button>
+            </div>
+          </div>
         </div>
         <Button
           variant='outline'
-          disabled={mutation.isPending || !settings.data.enabled}
+          disabled={
+            mutation.isPending || groupsChanged || !settings.data.enabled
+          }
           onClick={() => mutation.mutate({ path: '/admin/run' })}
         >
           {t('Settle / retry now')}

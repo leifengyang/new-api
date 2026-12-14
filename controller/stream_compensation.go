@@ -2,12 +2,14 @@ package controller
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 )
 
@@ -51,13 +53,25 @@ func GetStreamCompensationSettings(c *gin.Context) {
 }
 func UpdateStreamCompensationSettings(c *gin.Context) {
 	var req struct {
-		Enabled *bool `json:"enabled"`
+		Enabled       *bool    `json:"enabled"`
+		AllowedGroups []string `json:"allowed_groups"`
 	}
-	if c.ShouldBindJSON(&req) != nil || req.Enabled == nil {
-		common.ApiErrorMsg(c, "enabled is required")
+	if c.ShouldBindJSON(&req) != nil || (req.Enabled == nil && req.AllowedGroups == nil) {
+		common.ApiErrorT(c, "Invalid parameters")
 		return
 	}
-	if err := model.SetStreamCompensationEnabled(*req.Enabled); err != nil {
+	if len(req.AllowedGroups) > 0 {
+		groups := ratio_setting.GetGroupRatioCopy()
+		for _, group := range req.AllowedGroups {
+			if _, ok := groups[group]; group == "" || !ok {
+				common.ApiErrorT(c, "Invalid parameters")
+				return
+			}
+		}
+		slices.Sort(req.AllowedGroups)
+		req.AllowedGroups = slices.Compact(req.AllowedGroups)
+	}
+	if err := model.UpdateStreamCompensationConfig(req.Enabled, req.AllowedGroups); err != nil {
 		common.ApiError(c, err)
 		return
 	}

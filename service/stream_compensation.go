@@ -133,6 +133,9 @@ func runStreamCompensationBatch(ctx context.Context, batch *model.StreamCompensa
 		}
 		for i := range logs {
 			log := &logs[i]
+			if !cfg.AllowsGroup(log.Group) {
+				continue
+			}
 			status, reason := ClassifyStreamCompensation(log)
 			if status == "" {
 				continue

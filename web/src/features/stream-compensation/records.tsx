@@ -118,6 +118,9 @@ export function CompensationRecords(props: {
     cache_unknown: t('Cache data unavailable'),
     account_deleted: t('Account deleted'),
     already_refunded: t('Already refunded'),
+    group_excluded: t(
+      'Usage group is outside the selected compensation groups.'
+    ),
     wallet_limit: t('Wallet balance limit reached; credit will be retried.'),
   }
   const resetPage = () => setPagination((p) => ({ ...p, pageIndex: 0 }))
