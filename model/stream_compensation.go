@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/QuantumNous/new-api/common"
@@ -31,9 +32,14 @@ func CompensationCutoff(now time.Time) int64 {
 }
 
 type StreamCompensationConfig struct {
-	ID           int   `json:"-" gorm:"primaryKey;autoIncrement:false"`
-	Enabled      bool  `json:"enabled"`
-	SettledUntil int64 `json:"settled_until"`
+	ID            int      `json:"-" gorm:"primaryKey;autoIncrement:false"`
+	Enabled       bool     `json:"enabled"`
+	SettledUntil  int64    `json:"settled_until"`
+	AllowedGroups []string `json:"allowed_groups" gorm:"type:text;serializer:json"`
+}
+
+func (cfg StreamCompensationConfig) AllowsGroup(group string) bool {
+	return len(cfg.AllowedGroups) == 0 || slices.Contains(cfg.AllowedGroups, group)
 }
 
 type StreamCompensationBatch struct {
@@ -91,14 +97,30 @@ func GetStreamCompensationConfig() (StreamCompensationConfig, error) {
 		return cfg, err
 	}
 	err := DB.First(&cfg, 1).Error
+	if cfg.AllowedGroups == nil {
+		cfg.AllowedGroups = []string{}
+	}
 	return cfg, err
 }
 
-func SetStreamCompensationEnabled(enabled bool) error {
+func UpdateStreamCompensationConfig(enabled *bool, allowedGroups []string) error {
 	if _, err := GetStreamCompensationConfig(); err != nil {
 		return err
 	}
-	return DB.Model(&StreamCompensationConfig{}).Where("id = 1").Update("enabled", enabled).Error
+	var changes StreamCompensationConfig
+	var fields []string
+	if enabled != nil {
+		changes.Enabled = *enabled
+		fields = append(fields, "enabled")
+	}
+	if allowedGroups != nil {
+		changes.AllowedGroups = allowedGroups
+		fields = append(fields, "allowed_groups")
+	}
+	if len(fields) == 0 {
+		return nil
+	}
+	return DB.Model(&StreamCompensationConfig{}).Where("id = 1").Select(fields).Updates(changes).Error
 }
 
 func CompensationSourceKey(log *Log) string {
@@ -139,6 +161,18 @@ func CreditStreamCompensation(ctx context.Context, id int64, reviewer int, appro
 		}
 		if reviewer > 0 && record.Status == "review" && !approve {
 			return tx.Model(&record).Updates(map[string]any{"status": "rejected", "reviewed_by": reviewer}).Error
+		}
+		// Check the saved policy in the credit transaction so an approval or
+		// retry cannot pay an excluded group using an earlier scan's settings.
+		var cfg StreamCompensationConfig
+		if err := lockForUpdate(tx).Find(&cfg, 1).Error; err != nil {
+			return err
+		}
+		if !cfg.AllowsGroup(record.Dimensions.UseGroup) {
+			if reviewer > 0 {
+				return common.NewMessage("Usage group is outside the selected compensation groups.")
+			}
+			return tx.Model(&record).Updates(map[string]any{"status": "skipped", "note": "group_excluded"}).Error
 		}
 		// An administrator may review a row days after the initial scan. Check
 		// again for an independently recorded refund before committing a credit.

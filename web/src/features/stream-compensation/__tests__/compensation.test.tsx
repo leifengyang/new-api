@@ -100,8 +100,9 @@ beforeEach(() => {
       }
     }
     if (url.endsWith('/settings')) {
-      data = { enabled: false, settled_until: 1790784000 }
+      data = { enabled: false, settled_until: 1790784000, allowed_groups: [] }
     }
+    if (url === '/api/group/') data = ['default', 'vip']
     if (url.endsWith('/batches')) data = { items: [], total: 0 }
     return { data: { success: true, data } }
   })
@@ -195,6 +196,30 @@ test('disabled compensation prevents manual settlement and shows an empty batch 
     await screen.findByRole('button', { name: 'Settle / retry now' })
   ).toBeDisabled()
   expect(await screen.findByText('No settlement batches')).toBeVisible()
+  client.clear()
+})
+
+test('saves selected compensation groups separately from the enable switch', async () => {
+  const put = vi
+    .spyOn(api, 'put')
+    .mockResolvedValue({ data: { success: true } })
+  const { client, user } = setup(<CompensationAdmin />)
+  const groups = await screen.findByRole('combobox', {
+    name: 'Select groups',
+  })
+  const save = screen.getByRole('button', { name: 'Save Changes' })
+  expect(save).toBeDisabled()
+  await waitFor(() => expect(groups).toBeEnabled())
+  await user.click(groups)
+  await user.click(await screen.findByRole('option', { name: 'vip' }))
+  expect(put).not.toHaveBeenCalled()
+  await user.click(save)
+  await waitFor(() =>
+    expect(put).toHaveBeenCalledWith(
+      '/api/user/stream-compensation/admin/settings',
+      { allowed_groups: ['vip'] }
+    )
+  )
   client.clear()
 })
 

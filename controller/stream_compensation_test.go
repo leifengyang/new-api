@@ -15,6 +15,7 @@ import (
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/service"
+	"github.com/QuantumNous/new-api/setting/ratio_setting"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -41,6 +42,14 @@ type releasedCompensationLedger struct {
 }
 
 func (releasedCompensationLedger) TableName() string { return "stream_compensations" }
+
+type releasedCompensationConfig struct {
+	ID           int `gorm:"primaryKey;autoIncrement:false"`
+	Enabled      bool
+	SettledUntil int64
+}
+
+func (releasedCompensationConfig) TableName() string { return "stream_compensation_configs" }
 
 func TestCompensationReportDatabaseMatrix(t *testing.T) {
 	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
@@ -296,12 +305,12 @@ func TestStreamCompensationDatabaseMatrix(t *testing.T) {
 			for range 2 {
 				require.NoError(t, db.AutoMigrate(tables...))
 			}
-			require.NoError(t, model.SetStreamCompensationEnabled(false))
+			require.NoError(t, model.UpdateStreamCompensationConfig(new(false), nil))
 			require.NoError(t, service.RunStreamCompensation(context.Background(), now.AddDate(0, 0, 1)))
 			cfg, err := model.GetStreamCompensationConfig()
 			require.NoError(t, err)
 			assert.Equal(t, batch.EndAt, cfg.SettledUntil)
-			require.NoError(t, model.SetStreamCompensationEnabled(true))
+			require.NoError(t, model.UpdateStreamCompensationConfig(new(true), nil))
 			require.NoError(t, service.RunStreamCompensation(context.Background(), now.AddDate(0, 0, 2)))
 			var batches int64
 			require.NoError(t, db.Model(&model.StreamCompensationBatch{}).Count(&batches).Error)
@@ -321,6 +330,97 @@ func TestStreamCompensationDatabaseMatrix(t *testing.T) {
 			}
 			require.NoError(t, db.Raw(query).Scan(&version).Error)
 			t.Logf("%s %s", dialect, strings.TrimSpace(version))
+		})
+	}
+}
+
+func TestStreamCompensationAllowedGroupsDatabaseMatrix(t *testing.T) {
+	oldRatios := ratio_setting.GroupRatio2JSONString()
+	require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(`{"default":1,"vip":1,"standard":1}`))
+	t.Cleanup(func() { require.NoError(t, ratio_setting.UpdateGroupRatioByJSONString(oldRatios)) })
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			db := selfTestDB(t, dialect)
+			oldLogDB, oldRedis := model.LOG_DB, common.RedisEnabled
+			model.LOG_DB, common.RedisEnabled = db, false
+			t.Cleanup(func() { model.LOG_DB, common.RedisEnabled = oldLogDB, oldRedis })
+			tables := []any{&model.StreamCompensationConfig{}, &model.StreamCompensationBatch{}, &model.StreamCompensation{}, &model.StreamCompensationMessage{}, &model.Log{}, &model.EnterpriseWalletCharge{}}
+			require.NoError(t, db.Migrator().DropTable(tables...))
+			require.NoError(t, db.AutoMigrate(&releasedCompensationConfig{}))
+			start := model.CompensationStart() + 86400
+			require.NoError(t, db.Create(&releasedCompensationConfig{ID: 1, Enabled: false, SettledUntil: start}).Error)
+			for range 2 {
+				require.NoError(t, db.AutoMigrate(tables...))
+			}
+			settings := func() string {
+				response := selfTestAPI(t, GetStreamCompensationSettings, 2, 0, nil).Body.String()
+				require.True(t, gjson.Get(response, "success").Bool(), response)
+				return response
+			}
+			response := settings()
+			assert.Equal(t, "[]", gjson.Get(response, "data.allowed_groups").Raw)
+			assert.False(t, gjson.Get(response, "data.enabled").Bool())
+			assert.Equal(t, start, gjson.Get(response, "data.settled_until").Int())
+
+			update := func(body map[string]any) string {
+				return selfTestAPI(t, UpdateStreamCompensationSettings, 2, 0, body).Body.String()
+			}
+			response = update(map[string]any{"allowed_groups": []string{"vip", "default", "vip"}})
+			require.True(t, gjson.Get(response, "success").Bool(), response)
+			response = update(map[string]any{"enabled": true})
+			require.True(t, gjson.Get(response, "success").Bool(), response)
+			response = update(map[string]any{"enabled": false, "allowed_groups": []string{"missing"}})
+			require.False(t, gjson.Get(response, "success").Bool(), response)
+			response = settings()
+			assert.Equal(t, `["default","vip"]`, gjson.Get(response, "data.allowed_groups").Raw)
+			assert.True(t, gjson.Get(response, "data.enabled").Bool())
+
+			const interrupted = `{"cache_tokens":0,"stream_status":{"end_reason":"client_gone"}}`
+			require.NoError(t, db.Model(&model.User{}).Where("id = ?", 1).Update("group", "standard").Error)
+			logs := []model.Log{
+				{UserId: 1, RequestId: "vip", Group: "vip", CreatedAt: start + 1, Type: model.LogTypeConsume, Quota: 100, IsStream: true, Other: interrupted},
+				{UserId: 1, RequestId: "default", Group: "default", CreatedAt: start + 2, Type: model.LogTypeConsume, Quota: 20, IsStream: true, Other: interrupted},
+				{UserId: 1, RequestId: "excluded", Group: "standard", CreatedAt: start + 3, Type: model.LogTypeConsume, Quota: 200, IsStream: true, Other: interrupted},
+				{UserId: 1, RequestId: "no-group", CreatedAt: start + 4, Type: model.LogTypeConsume, Quota: 300, IsStream: true, Other: interrupted},
+				{UserId: 1, RequestId: "review", Group: "vip", CreatedAt: start + 5, Type: model.LogTypeConsume, Quota: 50, IsStream: true, Other: `{"stream_status":{"end_reason":"client_gone"}}`},
+			}
+			require.NoError(t, db.Create(&logs).Error)
+			ctx := context.Background()
+			now := time.Date(2026, 10, 3, 2, 0, 0, 0, model.CompensationLocation)
+			require.NoError(t, service.RunStreamCompensation(ctx, now))
+			var records []model.StreamCompensation
+			require.NoError(t, db.Order("consumed_at").Find(&records).Error)
+			require.Len(t, records, 3)
+			assert.Equal(t, []string{"vip", "default", "review"}, []string{records[0].RequestID, records[1].RequestID, records[2].RequestID})
+			assert.Equal(t, "review", records[2].Status)
+
+			response = update(map[string]any{"allowed_groups": []string{"default"}})
+			require.True(t, gjson.Get(response, "success").Bool(), response)
+			retry := model.StreamCompensation{SourceKey: "retry-after-policy-change", BatchID: records[0].BatchID, UserID: 1, Quota: 60, Status: "failed", SnapshotVersion: 1, Dimensions: model.CompensationDimensions{UseGroup: "vip"}}
+			require.NoError(t, model.SaveStreamCompensation(ctx, &retry))
+			assert.ErrorContains(t, model.CreditStreamCompensation(ctx, records[2].ID, 2, true), "outside the selected compensation groups")
+			require.NoError(t, service.RunStreamCompensation(ctx, now))
+			require.NoError(t, db.First(&retry, retry.ID).Error)
+			assert.Equal(t, "skipped", retry.Status)
+			assert.Equal(t, "group_excluded", retry.Note)
+			var user model.User
+			require.NoError(t, db.First(&user, 1).Error)
+			assert.Equal(t, 120, user.Quota)
+
+			response = update(map[string]any{"allowed_groups": []string{}})
+			require.True(t, gjson.Get(response, "success").Bool(), response)
+			assert.Equal(t, "[]", gjson.Get(settings(), "data.allowed_groups").Raw)
+			require.NoError(t, model.CreditStreamCompensation(ctx, records[2].ID, 2, true))
+			require.NoError(t, service.RunStreamCompensation(ctx, now))
+			require.NoError(t, db.First(&user, 1).Error)
+			assert.Equal(t, 170, user.Quota, "clearing the filter must not reopen settled batches")
+			var version string
+			query := "SELECT version()"
+			if dialect == "sqlite" {
+				query = "SELECT sqlite_version()"
+			}
+			require.NoError(t, db.Raw(query).Scan(&version).Error)
+			t.Logf("%s %s", dialect, version)
 		})
 	}
 }
@@ -346,8 +446,12 @@ func TestStreamCompensationIndependentLogStores(t *testing.T) {
 			} else {
 				require.NoError(t, logDB.AutoMigrate(&model.Log{}))
 			}
-			log := model.Log{UserId: 1, RequestId: "split-log-request", CreatedAt: model.CompensationStart() + 1, Type: 2, Quota: 123, IsStream: true, Other: `{"cache_tokens":0,"stream_status":{"end_reason":"client_gone"}}`}
+			require.NoError(t, model.UpdateStreamCompensationConfig(nil, []string{"vip"}))
+			log := model.Log{UserId: 1, RequestId: "split-log-request", Group: "vip", CreatedAt: model.CompensationStart() + 1, Type: 2, Quota: 123, IsStream: true, Other: `{"cache_tokens":0,"stream_status":{"end_reason":"client_gone"}}`}
 			require.NoError(t, logDB.Create(&log).Error)
+			excluded := log
+			excluded.Id, excluded.RequestId, excluded.Group = 0, "split-log-excluded", "standard"
+			require.NoError(t, logDB.Create(&excluded).Error)
 			now := time.Date(2026, 10, 2, 2, 0, 0, 0, model.CompensationLocation)
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()
