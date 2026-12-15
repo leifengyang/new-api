@@ -567,6 +567,7 @@ func buildSelfUserData(user *model.User) map[string]any {
 		// 前端据此决定要不要显示企业控制台入口。它只是一枚用于渲染的标记，
 		// 真正的准入判定在服务端（middleware.EnterpriseAuth + 每个查询的归属收窄）。
 		"is_enterprise":           user.IsEnterprise == model.EnterpriseFlagYes,
+		"billing_api_enabled":     user.BillingAPIEnabled,
 		"enterprise_quota":        user.EnterpriseQuota,
 		"enterprise_frozen_quota": user.EnterpriseFrozenQuota,
 		"enterprise_owner_id":     user.EnterpriseOwnerId,
@@ -705,8 +706,12 @@ func GetUserModels(c *gin.Context) {
 }
 
 func UpdateUser(c *gin.Context) {
-	var updatedUser model.User
-	err := common.DecodeJson(c.Request.Body, &updatedUser)
+	var input struct {
+		model.User
+		Grant *bool `json:"billing_api_enabled"`
+	}
+	err := common.DecodeJson(c.Request.Body, &input)
+	updatedUser := input.User
 	if err != nil || updatedUser.Id == 0 {
 		common.ApiErrorT(c, "Invalid parameters")
 		return
@@ -742,7 +747,11 @@ func UpdateUser(c *gin.Context) {
 	}
 	// Resetting a password or rewriting the admin permission matrix changes what
 	// the managed account can do or who can sign in to it.
-	if updatePassword || updatedUser.AdminPermissions != nil {
+	changeBilling := input.Grant != nil && *input.Grant != originUser.BillingAPIEnabled
+	if changeBilling {
+		auditParams["billing_api_enabled"] = *input.Grant
+	}
+	if updatePassword || updatedUser.AdminPermissions != nil || changeBilling {
 		authorization := requireAdminUserProof(c, service.VerificationScopeAdminUserUpdate, service.AdminUserContext{UserID: updatedUser.Id})
 		if authorization == nil {
 			return
@@ -755,6 +764,11 @@ func UpdateUser(c *gin.Context) {
 	if err := model.DB.Transaction(func(tx *gorm.DB) error {
 		if err := updatedUser.EditWithTx(tx, updatePassword); err != nil {
 			return err
+		}
+		if changeBilling {
+			if err := tx.Model(&model.User{}).Where("id = ?", updatedUser.Id).Update("billing_api_enabled", *input.Grant).Error; err != nil {
+				return err
+			}
 		}
 		touched, err := updateAdminPermissionsForUserInTx(c, tx, updatedUser.Id, originUser.Role, updatedUser.AdminPermissions)
 		authzTouched = touched

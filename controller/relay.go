@@ -379,6 +379,12 @@ func RelayMidjourney(c *gin.Context) {
 	case relayconstant.RelayModeMidjourneyTaskImageSeed:
 		mjErr = relay.RelayMidjourneyTaskImageSeed(c)
 	default:
+		model.BeginBillingEntry(c, relayInfo.UserId, relayInfo.TokenId, relayInfo.OriginModelName, relayInfo.IsStream)
+		defer func() {
+			if mjErr != nil || reportErr != nil {
+				model.FailBillingEntry(c)
+			}
+		}()
 		if reportErr = midjourneyRequestPlugins(c, relayInfo); reportErr != nil {
 			code := constant.MjRequestError
 			if reportErr.StatusCode >= http.StatusInternalServerError {
@@ -588,6 +594,7 @@ func executeTaskSubmissionWith(
 ) (*taskSubmissionOutcome, *taskdto.TaskError) {
 	policy := service.RequestPolicy(c)
 	diagnostics := newTaskPluginSubmitDiagnostics(c)
+	model.BeginBillingEntry(c, relayInfo.UserId, relayInfo.TokenId, relayInfo.OriginModelName, relayInfo.IsStream)
 	diagnostics.start(relayInfo)
 	var result *relay.TaskSubmitResult
 	var taskErr *taskdto.TaskError
@@ -599,6 +606,9 @@ func executeTaskSubmissionWith(
 		if !durable && relayInfo.Billing != nil && !c.Writer.Written() {
 			diagnostics.refund(stage)
 			relayInfo.Billing.Refund(c)
+		}
+		if !durable {
+			model.FailBillingEntry(c)
 		}
 	}()
 	stage = "before_attempt"
@@ -789,6 +799,11 @@ func executeTaskSubmissionWith(
 		TieredSnapshot:  relayInfo.TieredBillingSnapshot,
 	}
 	task.Quota = result.Quota
+	// Bind before the task becomes visible to other polling workers.
+	if entry := model.CurrentBillingEntry(c); entry != nil {
+		task.PrivateData.BillingRequestID = entry.RequestID
+		model.BindBillingTask(c, task.TaskID, task.Quota, relayInfo.BillingSource, "")
+	}
 	task.Data = result.TaskData
 	if len(result.PluginState) > 0 {
 		task.PrivateData.PluginState = result.PluginState

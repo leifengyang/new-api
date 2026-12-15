@@ -26,6 +26,7 @@ import { PaymentSettingsSection } from '../integrations/payment-settings-section
 import { RatioSettingsCard } from '../models/ratio-settings-card'
 import type { BillingSettings } from '../types'
 import { createSectionRegistry } from '../utils/section-registry'
+import { BillingAPISection } from './billing-api-section'
 
 const getModelDefaults = (settings: BillingSettings) => ({
   ModelPrice: settings.ModelPrice,
@@ -70,6 +71,20 @@ const BILLING_SECTIONS = [
             enable_free_model_pre_consume:
               settings['quota_setting.enable_free_model_pre_consume'],
           },
+        }}
+      />
+    ),
+  },
+  {
+    id: 'billing-api',
+    titleKey: 'Billing API',
+    build: (s: BillingSettings) => (
+      <BillingAPISection
+        defaultValues={{
+          BillingAPIEnabled: s.BillingAPIEnabled ?? false,
+          BillingAPIRPM: s.BillingAPIRPM ?? 120,
+          BillingAPIDays: s.BillingAPIDays ?? 31,
+          BillingAPIPageSize: s.BillingAPIPageSize ?? 100,
         }}
       />
     ),

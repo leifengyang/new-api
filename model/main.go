@@ -388,6 +388,7 @@ func migrateDB() error {
 		&TemporaryMonitorAttempt{},
 		&ChampionEvent{},
 		&ChampionAward{},
+		&BillingEntry{},
 		&StreamCompensationConfig{},
 		&RequestPrompt{},
 		&StreamCompensationBatch{},

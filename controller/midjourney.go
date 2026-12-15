@@ -215,6 +215,9 @@ func runMidjourneyTaskUpdateOnce(ctx context.Context, report func(processed, tot
 			} else if won && shouldReturnQuota {
 				service.RefundMidjourneyQuota(ctx, task, "Composition failed")
 			}
+			if err == nil && won {
+				model.FinishBillingTask(task.UserId, task.TokenId, task.MjId, task.Status, task.Quota)
+			}
 		}
 	}
 	if report != nil && (ctx == nil || ctx.Err() == nil) {

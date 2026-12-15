@@ -211,6 +211,11 @@ func CreditStreamCompensation(ctx context.Context, id int64, reviewer int, appro
 		if err := tx.Model(&record).Updates(map[string]any{"status": "credited", "credited_at": now, "reviewed_by": reviewer, "note": ""}).Error; err != nil {
 			return err
 		}
+		if record.RequestID != "" && tx.Migrator().HasTable(&BillingEntry{}) {
+			if err := applyBillingCredit(tx, record.UserID, record.RequestID, int64(record.Quota)); err != nil {
+				return err
+			}
+		}
 		var batch StreamCompensationBatch
 		if err := tx.First(&batch, record.BatchID).Error; err != nil {
 			return err

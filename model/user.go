@@ -155,6 +155,7 @@ type User struct {
 	DeletedAt             gorm.DeletedAt             `gorm:"index"`
 	LinuxDOId             string                     `json:"linux_do_id" gorm:"column:linux_do_id;index"`
 	Setting               string                     `json:"setting" gorm:"type:text;column:setting"`
+	BillingAPIEnabled     bool                       `json:"billing_api_enabled" gorm:"column:billing_api_enabled;default:false"`
 	Remark                string                     `json:"remark,omitempty" gorm:"type:varchar(255)" validate:"max=255"`
 	StripeCustomer        string                     `json:"stripe_customer" gorm:"type:varchar(64);column:stripe_customer;index"`
 	CreatedAt             int64                      `json:"created_at" gorm:"autoCreateTime;column:created_at"`
@@ -609,7 +610,7 @@ func GetSelfUserById(id int) (*User, error) {
 		"id", "username", "display_name", "role", "status", "email",
 		"github_id", "discord_id", "oidc_id", "wechat_id", "telegram_id",
 		"group", "quota", "used_quota", "request_count", "aff_code", "aff_count",
-		"aff_quota", "aff_history", "inviter_id", "member_level", "is_enterprise",
+		"aff_quota", "aff_history", "inviter_id", "member_level", "is_enterprise", "billing_api_enabled",
 		"enterprise_quota", "enterprise_frozen_quota", "enterprise_owner_id",
 		"rebate_review_status",
 		"linux_do_id", "setting", "stripe_customer", "auth_version",

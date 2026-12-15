@@ -73,6 +73,9 @@ var ReportTaskFunc func(task *model.Task)
 // reportFinalTask reports a task once, after its final state is stored and
 // settled. A task no instance may report costs nothing.
 func reportFinalTask(task *model.Task) {
+	if task.PrivateData.BillingRequestID != "" {
+		model.FinishBillingTask(task.UserId, task.PrivateData.TokenId, task.TaskID, string(task.Status), task.Quota)
+	}
 	if ReportTaskFunc != nil && task.PrivateData.RequestPlugins != nil {
 		ReportTaskFunc(task)
 	}
@@ -82,7 +85,7 @@ func reportFinalTask(task *model.Task) {
 func reportFailedTasks(tasks []*model.Task, reason string) {
 	now := time.Now().Unix()
 	for _, task := range tasks {
-		if task == nil || task.PrivateData.RequestPlugins == nil {
+		if task == nil || (task.PrivateData.RequestPlugins == nil && task.PrivateData.BillingRequestID == "") {
 			continue
 		}
 		task.Status, task.Progress, task.FailReason = model.TaskStatusFailure, "100%", reason

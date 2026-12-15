@@ -457,8 +457,18 @@ func TokenOrUserAuth() func(c *gin.Context) {
 // 即使令牌已过期或已耗尽，也允许访问；已禁用的令牌会被拒绝。
 // 仍然检查令牌 IP 白名单和用户是否被封禁。
 func TokenAuthReadOnly() func(c *gin.Context) {
+	return tokenAuthReadOnly(false)
+}
+
+// Billing reads require current grants and a live key even when the relay cache is warm.
+func BillingAuth() gin.HandlerFunc { return tokenAuthReadOnly(true) }
+func tokenAuthReadOnly(billing bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		key := c.Request.Header.Get("Authorization")
+		if billing && (!strings.HasPrefix(key, "Bearer sk-") || strings.Contains(key[len("Bearer sk-"):], "-")) {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "error": "invalid_key"})
+			return
+		}
 		if key == "" {
 			common.ApiErrorStatus(c, http.StatusUnauthorized, errors.New(common.TranslateMessage(c, i18n.MsgTokenNotProvided)))
 			c.Abort()
@@ -471,7 +481,7 @@ func TokenAuthReadOnly() func(c *gin.Context) {
 		parts := strings.Split(key, "-")
 		key = parts[0]
 
-		token, err := model.GetTokenByKey(key, false)
+		token, err := model.GetTokenByKey(key, billing)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				common.ApiErrorStatus(c, http.StatusUnauthorized, errors.New(common.TranslateMessage(c, i18n.MsgTokenInvalid)))
@@ -483,6 +493,13 @@ func TokenAuthReadOnly() func(c *gin.Context) {
 			return
 		}
 
+		if billing {
+			if (token.Status != common.TokenStatusEnabled && token.Status != common.TokenStatusExhausted) || (token.ExpiredTime != -1 && token.ExpiredTime <= common.GetTimestamp()) || token.Key != key {
+				c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"success": false, "error": "invalid_key"})
+				return
+			}
+			c.Set("billing_token", token)
+		}
 		// TokenAuthReadOnly must keep allowing other token states to query read-only
 		// data, such as token usage logs; only explicitly disabled tokens are denied.
 		if token.Status == common.TokenStatusDisabled {

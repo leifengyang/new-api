@@ -287,6 +287,10 @@ export type BillingSettings = {
   'general_setting.custom_currency_exchange_rate': number
   DisplayInCurrencyEnabled: boolean
   DisplayTokenStatEnabled: boolean
+  BillingAPIEnabled?: boolean
+  BillingAPIRPM?: number
+  BillingAPIDays?: number
+  BillingAPIPageSize?: number
   ModelPrice: string
   ModelRatio: string
   CacheRatio: string

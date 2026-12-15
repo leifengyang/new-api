@@ -182,6 +182,27 @@ describe('API key Auto group form mapping', () => {
   })
 })
 
+test('billing scopes are off by default and round-trip independently of legacy quota access', () => {
+  expect(
+    transformFormDataToPayload(getApiKeyFormDefaultValues(false)).billing_access
+  ).toBeUndefined()
+  const billing_access = {
+    balance: 'account',
+    usage: 'token',
+    details: true,
+    summary: false,
+  } as const
+  const values = transformApiKeyToFormDefaults({
+    ...baseApiKey,
+    billing_access,
+    allow_user_quota_query: false,
+  })
+  expect(transformFormDataToPayload(values)).toMatchObject({
+    billing_access,
+    allow_user_quota_query: false,
+  })
+})
+
 describe('API key user quota query form mapping', () => {
   test('lets a new key query the user quota by default', () => {
     for (const defaultUseAutoGroup of [true, false]) {

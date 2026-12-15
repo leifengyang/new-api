@@ -11,6 +11,7 @@ import (
 
 func (token Token) cacheMAC() (string, error) {
 	key := getTokenCacheKey(token.Key)
+	token.BillingAccess = BillingAccess{} // Not cached: every billing read checks the primary DB.
 	token.Key = ""
 	token.RemainQuota = 0
 	token.UsedQuota = 0

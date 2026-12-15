@@ -404,6 +404,41 @@ describe('API key expiry across editing sessions', () => {
   )
 })
 
+test('authorized owners can share account balance without sharing usage from other keys', async () => {
+  const { useAuthStore } = await import('@/stores/auth-store')
+  const previous = useAuthStore.getState().auth
+  useAuthStore.setState({
+    auth: {
+      ...previous,
+      user: { id: 1, username: 'owner', role: 1, billing_api_enabled: true },
+    },
+  })
+  try {
+    const payloads: Array<Record<string, unknown>> = []
+    installApiFixtures(payloads)
+    await renderCreateDrawer()
+    fireEvent.click(findButton('Advanced Settings', true))
+    const billing = await screen.findByRole('switch', { name: 'Billing API' })
+    expect(billing).not.toBeChecked()
+    fireEvent.click(billing)
+    fireEvent.change(screen.getByRole('combobox', { name: /Balance access/ }), {
+      target: { value: 'account' },
+    })
+    fireEvent.click(screen.getByRole('switch', { name: 'Usage details' }))
+    changeInput(getControlByLabel('Name'), 'scoped')
+    fireEvent.click(findButton('Save changes', true))
+    await waitFor(() => expect(payloads).toHaveLength(1))
+    expect(payloads[0]?.billing_access).toEqual({
+      balance: 'account',
+      usage: 'token',
+      details: true,
+      summary: false,
+    })
+  } finally {
+    act(() => useAuthStore.setState({ auth: previous }))
+  }
+})
+
 describe('API keys mutate drawer user quota query switch', () => {
   test('sends false for a new key after the switch, which starts on, is turned off', async () => {
     const createdPayloads: Array<Record<string, unknown>> = []
@@ -415,6 +450,7 @@ describe('API keys mutate drawer user quota query switch', () => {
       name: 'Allow querying user quota',
     })
     expect(quotaQuerySwitch).toBeChecked()
+    expect(screen.queryByRole('switch', { name: 'Billing API' })).toBeNull()
     fireEvent.click(quotaQuerySwitch)
     expect(quotaQuerySwitch).not.toBeChecked()
 

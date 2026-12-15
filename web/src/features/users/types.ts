@@ -80,6 +80,7 @@ export const userSchema = z.object({
   updated_at: z.number().optional(),
   last_login_at: z.number().optional(),
   DeletedAt: z.any().nullable().optional(),
+  billing_api_enabled: z.boolean().optional(),
   remark: z.string().optional(),
   admin_permissions: z
     .record(z.string(), z.record(z.string(), z.boolean()))
@@ -151,6 +152,7 @@ export interface UserFormData {
   role?: number // Only used when creating user
   quota?: number // Only used when updating user
   group?: string // Only used when updating user
+  billing_api_enabled?: boolean
   remark?: string // Only used when updating user
   admin_permissions?: AdminPermissionMatrix
 }
