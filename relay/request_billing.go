@@ -8,6 +8,7 @@ import (
 	"github.com/QuantumNous/new-api/constant"
 	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relay/helper"
 	"github.com/QuantumNous/new-api/relaykit/dto"
@@ -20,7 +21,13 @@ import (
 // PrepareRequestBilling estimates and reserves one request's charge. Transports
 // provide the current request body through BodyStorage or BillingRequestInput;
 // channel retries retain the resulting billing session and pricing snapshot.
-func PrepareRequestBilling(c *gin.Context, info *relaycommon.RelayInfo) *types.NewAPIError {
+func PrepareRequestBilling(c *gin.Context, info *relaycommon.RelayInfo) (requestErr *types.NewAPIError) {
+	model.BeginBillingEntry(c, info.UserId, info.TokenId, info.OriginModelName, info.IsStream)
+	defer func() {
+		if requestErr != nil {
+			model.FailBillingEntry(c)
+		}
+	}()
 	meta := &types.TokenCountMeta{TokenType: types.TokenTypeTokenizer}
 	if info.Request != nil && constant.CountToken {
 		meta = info.Request.GetTokenCountMeta()
@@ -62,10 +69,19 @@ func RefundFailedRequestBilling(c *gin.Context, info *relaycommon.RelayInfo, api
 		return nil
 	}
 	apiErr = service.NormalizeViolationFeeError(apiErr)
+	// A failure fee can settle while the precharge is being refunded. Do not
+	// let the asynchronous refund publish a final zero before that decision.
+	if model.CurrentBillingEntry(c) != nil {
+		done := make(chan struct{})
+		c.Set("billing_failure_done", done)
+		defer close(done)
+		c.Set("billing_failure_fee", true)
+	}
 	if info.Billing != nil {
 		info.Billing.Refund(c)
 	}
 	service.ChargeViolationFeeIfNeeded(c, info, apiErr)
+	model.FailBillingEntry(c)
 	return apiErr
 }
 

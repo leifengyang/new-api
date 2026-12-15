@@ -7,6 +7,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/model"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
 	"github.com/QuantumNous/new-api/relaykit/types"
 	"github.com/gin-gonic/gin"
@@ -62,7 +63,24 @@ func PreConsumeBilling(c *gin.Context, preConsumedQuota int, relayInfo *relaycom
 
 // SettleBilling 执行计费结算。如果 RelayInfo 上有 BillingSession 则通过 session 结算，
 // 否则回退到旧的 PostConsumeQuota 路径（兼容按次计费等场景）。
-func SettleBilling(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, actualQuota int) error {
+func SettleBilling(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, actualQuota int) (settleErr error) {
+	if entry := model.CurrentBillingEntry(ctx); entry != nil {
+		if relayInfo.BillingSource != "" {
+			entry.Source = relayInfo.BillingSource
+		}
+		defer func() {
+			if settleErr != nil {
+				// A failed funding update must never expose the estimated cost as settled.
+				ctx.Set("billing_settlement_error", true)
+				return
+			}
+			net := int64(actualQuota)
+			if entry.Source == BillingSourceSubscription && relayInfo.SubscriptionId > 0 {
+				net = relayInfo.SubscriptionPreConsumed + relayInfo.SubscriptionPostDelta
+			}
+			entry.SettledQuota = &net
+		}()
+	}
 	if relayInfo.Billing != nil {
 		preConsumed := relayInfo.Billing.GetPreConsumedQuota()
 		delta := actualQuota - preConsumed

@@ -9,6 +9,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/logger"
+	"github.com/QuantumNous/new-api/model"
 	"github.com/gin-contrib/static"
 	"github.com/gin-gonic/gin"
 )
@@ -308,6 +309,11 @@ func userRedisRateLimiter(c *gin.Context, maxRequestNum int, duration int64, key
 	if !allowed {
 		writeRateLimited(c, ttlSeconds)
 	}
+}
+
+// BillingRateLimit shares an account budget across all of its keys.
+func BillingRateLimit(c *gin.Context) {
+	userRateLimitFactory(model.BillingOptions().RPM, 60, "billing-v1")(c)
 }
 
 // SearchRateLimit returns a per-user rate limiter for search endpoints.

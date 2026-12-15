@@ -22,6 +22,13 @@ import { z } from 'zod'
 // API Key Schema & Types
 // ============================================================================
 
+export const billingAccessSchema = z.object({
+  balance: z.enum(['', 'token', 'account']),
+  usage: z.enum(['', 'token', 'account']),
+  details: z.boolean(),
+  summary: z.boolean(),
+})
+
 export const apiKeySchema = z.object({
   id: z.number(),
   name: z.string(),
@@ -46,6 +53,7 @@ export const apiKeySchema = z.object({
   model_limits_enabled: z.boolean(),
   model_limits: z.string().nullish().default(''),
   allow_ips: z.string().nullish().default(''),
+  billing_access: billingAccessSchema.optional(),
   allow_user_quota_query: z.boolean().optional().default(false),
 })
 
@@ -92,6 +100,7 @@ export interface ApiKeyFormData {
   model_limits_enabled: boolean
   model_limits: string
   allow_ips: string
+  billing_access?: z.infer<typeof billingAccessSchema>
   allow_user_quota_query: boolean
   group: string
   auto_groups: string[]

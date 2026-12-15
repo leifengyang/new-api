@@ -108,14 +108,28 @@ func (s *BillingSession) Refund(c *gin.Context) {
 	extraReserved := s.extraReserved
 	subscriptionId := s.relayInfo.SubscriptionId
 	funding := s.funding
+	var refund *model.BillingEntry
+	var failureDone chan struct{}
+	if entry := model.CurrentBillingEntry(c); entry != nil {
+		c.Set("billing_refunding", true)
+		done, _ := c.Get("billing_failure_done")
+		failureDone, _ = done.(chan struct{})
+		snap := *entry
+		snap.Precharged = int64(s.preConsumedQuota)
+		snap.Source = funding.Source()
+		refund = &snap
+	}
 
 	gopool.Go(func() {
 		// 1) 退还资金来源
+		fundsReturned := true
 		if err := funding.Refund(); err != nil {
+			fundsReturned = false
 			common.SysLog(common.LogText("error refunding billing source: %s", err.Error()))
 		}
 		if extraReserved > 0 && funding.Source() == BillingSourceSubscription && subscriptionId > 0 {
 			if err := model.PostConsumeUserSubscriptionDelta(subscriptionId, -int64(extraReserved)); err != nil {
+				fundsReturned = false
 				common.SysLog(common.LogText("error refunding subscription extra reserved quota: %s", err.Error()))
 			}
 		}
@@ -124,6 +138,12 @@ func (s *BillingSession) Refund(c *gin.Context) {
 			if err := model.IncreaseTokenQuota(tokenId, tokenKey, tokenConsumed); err != nil {
 				common.SysLog(common.LogText("error refunding token quota: %s", err.Error()))
 			}
+		}
+		if fundsReturned && refund != nil {
+			if failureDone != nil {
+				<-failureDone
+			}
+			refund.Finish("failed", 0)
 		}
 	})
 }

@@ -48,6 +48,7 @@ import { Route as AuthenticatedEnterpriseUsageRouteImport } from './routes/_auth
 import { Route as AuthenticatedErrorsErrorRouteImport } from './routes/_authenticated/errors/$error'
 import { Route as AuthenticatedInviteRebatesIndexRouteImport } from './routes/_authenticated/invite-rebates/index'
 import { Route as AuthenticatedKeysIndexRouteImport } from './routes/_authenticated/keys/index'
+import { Route as AuthenticatedKeysBillingRouteImport } from './routes/_authenticated/keys/billing'
 import { Route as AuthenticatedModelsIndexRouteImport } from './routes/_authenticated/models/index'
 import { Route as AuthenticatedModelsSectionRouteImport } from './routes/_authenticated/models/$section'
 import { Route as AuthenticatedPlaygroundIndexRouteImport } from './routes/_authenticated/playground/index'
@@ -287,6 +288,12 @@ const AuthenticatedKeysIndexRoute = AuthenticatedKeysIndexRouteImport.update({
   path: '/keys/',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedKeysBillingRoute =
+  AuthenticatedKeysBillingRouteImport.update({
+    id: '/keys/billing',
+    path: '/keys/billing',
+    getParentRoute: () => AuthenticatedRouteRoute,
+  } as any)
 const AuthenticatedModelsIndexRoute =
   AuthenticatedModelsIndexRouteImport.update({
     id: '/models/',
@@ -521,6 +528,7 @@ export interface FileRoutesByFullPath {
   '/enterprise/logs': typeof AuthenticatedEnterpriseLogsRoute
   '/enterprise/usage': typeof AuthenticatedEnterpriseUsageRoute
   '/errors/$error': typeof AuthenticatedErrorsErrorRoute
+  '/keys/billing': typeof AuthenticatedKeysBillingRoute
   '/models/$section': typeof AuthenticatedModelsSectionRoute
   '/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
@@ -593,6 +601,7 @@ export interface FileRoutesByTo {
   '/enterprise/logs': typeof AuthenticatedEnterpriseLogsRoute
   '/enterprise/usage': typeof AuthenticatedEnterpriseUsageRoute
   '/errors/$error': typeof AuthenticatedErrorsErrorRoute
+  '/keys/billing': typeof AuthenticatedKeysBillingRoute
   '/models/$section': typeof AuthenticatedModelsSectionRoute
   '/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
@@ -669,6 +678,7 @@ export interface FileRoutesById {
   '/_authenticated/enterprise/logs': typeof AuthenticatedEnterpriseLogsRoute
   '/_authenticated/enterprise/usage': typeof AuthenticatedEnterpriseUsageRoute
   '/_authenticated/errors/$error': typeof AuthenticatedErrorsErrorRoute
+  '/_authenticated/keys/billing': typeof AuthenticatedKeysBillingRoute
   '/_authenticated/models/$section': typeof AuthenticatedModelsSectionRoute
   '/_authenticated/usage-logs/$section': typeof AuthenticatedUsageLogsSectionRoute
   '/_authenticated/usage-logs/audit': typeof AuthenticatedUsageLogsAuditRoute
@@ -744,6 +754,7 @@ export interface FileRouteTypes {
     | '/enterprise/logs'
     | '/enterprise/usage'
     | '/errors/$error'
+    | '/keys/billing'
     | '/models/$section'
     | '/usage-logs/$section'
     | '/usage-logs/audit'
@@ -816,6 +827,7 @@ export interface FileRouteTypes {
     | '/enterprise/logs'
     | '/enterprise/usage'
     | '/errors/$error'
+    | '/keys/billing'
     | '/models/$section'
     | '/usage-logs/$section'
     | '/usage-logs/audit'
@@ -891,6 +903,7 @@ export interface FileRouteTypes {
     | '/_authenticated/enterprise/logs'
     | '/_authenticated/enterprise/usage'
     | '/_authenticated/errors/$error'
+    | '/_authenticated/keys/billing'
     | '/_authenticated/models/$section'
     | '/_authenticated/usage-logs/$section'
     | '/_authenticated/usage-logs/audit'
@@ -1227,6 +1240,13 @@ declare module '@tanstack/react-router' {
       path: '/keys'
       fullPath: '/keys/'
       preLoaderRoute: typeof AuthenticatedKeysIndexRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/keys/billing': {
+      id: '/_authenticated/keys/billing'
+      path: '/keys/billing'
+      fullPath: '/keys/billing'
+      preLoaderRoute: typeof AuthenticatedKeysBillingRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/models/': {
@@ -1568,6 +1588,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedEnterpriseLogsRoute: typeof AuthenticatedEnterpriseLogsRoute
   AuthenticatedEnterpriseUsageRoute: typeof AuthenticatedEnterpriseUsageRoute
   AuthenticatedErrorsErrorRoute: typeof AuthenticatedErrorsErrorRoute
+  AuthenticatedKeysBillingRoute: typeof AuthenticatedKeysBillingRoute
   AuthenticatedModelsSectionRoute: typeof AuthenticatedModelsSectionRoute
   AuthenticatedUsageLogsSectionRoute: typeof AuthenticatedUsageLogsSectionRoute
   AuthenticatedUsageLogsAuditRoute: typeof AuthenticatedUsageLogsAuditRoute
@@ -1603,6 +1624,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedEnterpriseLogsRoute: AuthenticatedEnterpriseLogsRoute,
   AuthenticatedEnterpriseUsageRoute: AuthenticatedEnterpriseUsageRoute,
   AuthenticatedErrorsErrorRoute: AuthenticatedErrorsErrorRoute,
+  AuthenticatedKeysBillingRoute: AuthenticatedKeysBillingRoute,
   AuthenticatedModelsSectionRoute: AuthenticatedModelsSectionRoute,
   AuthenticatedUsageLogsSectionRoute: AuthenticatedUsageLogsSectionRoute,
   AuthenticatedUsageLogsAuditRoute: AuthenticatedUsageLogsAuditRoute,

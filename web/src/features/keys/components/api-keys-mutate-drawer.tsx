@@ -20,7 +20,7 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, KeyRound, Settings2, WalletCards } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { useForm, type SubmitErrorHandler } from 'react-hook-form'
+import { useForm, useWatch, type SubmitErrorHandler } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
@@ -51,6 +51,7 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select'
 import {
   Sheet,
   SheetClose,
@@ -72,6 +73,7 @@ import {
   translateServerText,
 } from '@/lib/server-error-message'
 import { cn } from '@/lib/utils'
+import { useAuthStore } from '@/stores/auth-store'
 
 import {
   createApiKey,
@@ -113,9 +115,6 @@ export function ApiKeysMutateDrawer({
   const { status, loading: statusLoading } = useStatus()
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
-  const [initializedTarget, setInitializedTarget] = useState<string | null>(
-    null
-  )
   const defaultUseAutoGroup = status?.default_use_auto_group === true
 
   // Fetch models
@@ -205,13 +204,14 @@ export function ApiKeysMutateDrawer({
     defaultValues: getApiKeyFormDefaultValues(defaultUseAutoGroup),
   })
 
+  // The reset and its readiness marker must describe the same snapshot.
+  const initializedTarget = form.formState.defaultValues?.initializedTarget
   // Load existing data when updating
   useEffect(() => {
     if (!open) {
       form.reset(
         getApiKeyFormDefaultValues(defaultUseAutoGroup && backendHasAuto)
       )
-      setInitializedTarget(null)
       return
     }
     if (
@@ -229,20 +229,20 @@ export function ApiKeysMutateDrawer({
     if (initializedTarget === target) return
     if (isUpdate && currentRow) {
       if (apiKeyData?.success && apiKeyData.data) {
-        form.reset(
-          transformApiKeyToFormDefaults(
+        form.reset({
+          ...transformApiKeyToFormDefaults(
             apiKeyData.data,
             availableAutoGroupNames,
             maxAutoGroups
-          )
-        )
-        setInitializedTarget(target)
+          ),
+          initializedTarget: target,
+        })
       }
     } else {
-      form.reset(
-        getApiKeyFormDefaultValues(defaultUseAutoGroup && backendHasAuto)
-      )
-      setInitializedTarget(target)
+      form.reset({
+        ...getApiKeyFormDefaultValues(defaultUseAutoGroup && backendHasAuto),
+        initializedTarget: target,
+      })
     }
   }, [
     open,
@@ -267,7 +267,10 @@ export function ApiKeysMutateDrawer({
   const formTarget =
     isUpdate && currentRow ? `update:${currentRow.id}` : 'create'
   const isFormInitialized = initializedTarget === formTarget
-  const selectedGroup = form.watch('group')
+  const billingAllowed = useAuthStore(
+    (s) => s.auth.user?.billing_api_enabled === true
+  )
+  const selectedGroup = useWatch({ control: form.control, name: 'group' })
 
   // Correct group after groups load: if the form value is not in available groups, fall back
   useEffect(() => {
@@ -367,8 +370,14 @@ export function ApiKeysMutateDrawer({
   const quotaPlaceholder = tokensOnly
     ? t('Enter quota in tokens')
     : t('Enter quota in {{currency}}', { currency: currencyLabel })
-  const autoGroupsMode = form.watch('auto_groups_mode')
-  const unlimitedQuota = form.watch('unlimited_quota')
+  const autoGroupsMode = useWatch({
+    control: form.control,
+    name: 'auto_groups_mode',
+  })
+  const unlimitedQuota = useWatch({
+    control: form.control,
+    name: 'unlimited_quota',
+  })
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -388,7 +397,9 @@ export function ApiKeysMutateDrawer({
         <Form {...form}>
           <form
             id='api-key-form'
-            onSubmit={form.handleSubmit(onSubmit, onInvalid)}
+            onSubmit={(event) =>
+              void form.handleSubmit(onSubmit, onInvalid)(event)
+            }
             aria-busy={!isFormInitialized}
             inert={!isFormInitialized || isSubmitting ? true : undefined}
             className={sideDrawerFormClassName('gap-5')}
@@ -748,6 +759,105 @@ export function ApiKeysMutateDrawer({
                       )}
                     />
 
+                    {billingAllowed && (
+                      <FormField
+                        control={form.control}
+                        name='billing_access'
+                        render={({ field }) => {
+                          const a = field.value ?? {
+                            balance: '',
+                            usage: '',
+                            details: false,
+                            summary: false,
+                          }
+                          const enabled = !!(a.balance || a.usage)
+                          return (
+                            <FormItem className='space-y-3 rounded-lg border p-3'>
+                              <div className='flex items-center justify-between'>
+                                <FormLabel>{t('Billing API')}</FormLabel>
+                                <FormControl>
+                                  <Switch
+                                    checked={enabled}
+                                    onCheckedChange={(v) =>
+                                      field.onChange({
+                                        balance: v ? 'token' : '',
+                                        usage: v ? 'token' : '',
+                                        details: false,
+                                        summary: false,
+                                      })
+                                    }
+                                  />
+                                </FormControl>
+                              </div>
+                              {enabled && (
+                                <>
+                                  {(['balance', 'usage'] as const).map((k) => (
+                                    <label
+                                      key={k}
+                                      className='flex flex-wrap items-center justify-between gap-2 text-sm'
+                                    >
+                                      {k === 'balance'
+                                        ? t('Balance access')
+                                        : t('Usage access')}
+                                      <NativeSelect
+                                        value={a[k]}
+                                        onChange={(event) => {
+                                          const v = event.target.value
+                                          field.onChange({
+                                            ...a,
+                                            [k]: v,
+                                            ...(k === 'usage' && !v
+                                              ? {
+                                                  details: false,
+                                                  summary: false,
+                                                }
+                                              : {}),
+                                          })
+                                        }}
+                                      >
+                                        <NativeSelectOption value=''>
+                                          {t('Disabled')}
+                                        </NativeSelectOption>
+                                        <NativeSelectOption value='token'>
+                                          {t('This key only')}
+                                        </NativeSelectOption>
+                                        <NativeSelectOption value='account'>
+                                          {t('Entire account')}
+                                        </NativeSelectOption>
+                                      </NativeSelect>
+                                    </label>
+                                  ))}
+                                  {a.usage &&
+                                    (['details', 'summary'] as const).map(
+                                      (k) => (
+                                        <label
+                                          key={k}
+                                          className='flex items-center justify-between gap-2 text-sm'
+                                        >
+                                          {k === 'details'
+                                            ? t('Usage details')
+                                            : t('Usage summary')}
+                                          <Switch
+                                            checked={a[k]}
+                                            onCheckedChange={(v) =>
+                                              field.onChange({ ...a, [k]: v })
+                                            }
+                                          />
+                                        </label>
+                                      )
+                                    )}
+                                  <FormDescription>
+                                    {t(
+                                      'Account access includes other keys. Use only on trusted servers.'
+                                    )}
+                                  </FormDescription>
+                                </>
+                              )}
+                            </FormItem>
+                          )
+                        }}
+                      />
+                    )}
                     <FormField
                       control={form.control}
                       name='allow_user_quota_query'
@@ -786,7 +896,9 @@ export function ApiKeysMutateDrawer({
           </SheetClose>
           <Button
             type='button'
-            onClick={form.handleSubmit(onSubmit, onInvalid)}
+            onClick={(event) =>
+              void form.handleSubmit(onSubmit, onInvalid)(event)
+            }
             disabled={!isFormInitialized || isSubmitting}
             className='w-full sm:w-auto'
           >

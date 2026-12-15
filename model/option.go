@@ -53,6 +53,10 @@ func InitOptionMap() {
 	common.OptionMap["EnterpriseMemberLimit"] = strconv.Itoa(common.EnterpriseMemberLimit)
 	common.OptionMap["AutomaticDisableChannelEnabled"] = strconv.FormatBool(common.AutomaticDisableChannelEnabled)
 	common.OptionMap["AutomaticEnableChannelEnabled"] = strconv.FormatBool(common.AutomaticEnableChannelEnabled)
+	common.OptionMap["BillingAPIEnabled"] = "false"
+	common.OptionMap["BillingAPIRPM"] = "120"
+	common.OptionMap["BillingAPIDays"] = "31"
+	common.OptionMap["BillingAPIPageSize"] = "100"
 	common.OptionMap["LogConsumeEnabled"] = strconv.FormatBool(common.LogConsumeEnabled)
 	common.OptionMap[RequestPromptCaptureKey] = "true"
 	common.OptionMap["DisplayInCurrencyEnabled"] = strconv.FormatBool(common.DisplayInCurrencyEnabled)
@@ -241,6 +245,9 @@ func SyncOptions(frequency int) {
 }
 
 func validateOptionValue(key string, value string) error {
+	if err := validateBillingOption(key, value); err != nil {
+		return err
+	}
 	if key == RequestPromptCaptureKey && value != "true" && value != "false" {
 		return fmt.Errorf("invalid request prompt capture setting")
 	}
