@@ -96,4 +96,11 @@ func TestProcessChannelErrorUsesSnapshotWithoutLeakingChannelMetadata(t *testing
 	for _, key := range []string{"channel_id", "channel_name", "channel_type"} {
 		assert.NotContains(t, userOther, key)
 	}
+	ctx.Set(common.UpstreamRequestIdKey, "upstream-trace-123")
+	common.SetContextKey(ctx, constant.ContextKeyIsStream, true)
+	processChannelError(ctx, channelSnapshot, apiErr, nil)
+	var streamed model.Log
+	require.NoError(t, database.Last(&streamed).Error)
+	assert.True(t, streamed.IsStream)
+	assert.Equal(t, "upstream-trace-123", streamed.UpstreamRequestId)
 }

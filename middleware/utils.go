@@ -15,6 +15,7 @@ func abortWithOpenAiMessage(c *gin.Context, statusCode int, message string, code
 	codeStr := ""
 	if len(code) > 0 {
 		codeStr = string(code[0])
+		c.Set(contextKeyPromptRejectionCode, codeStr)
 	}
 	userId := c.GetInt("id")
 	_, preparedPluginRoute := c.Get(pluginruntime.ContextKeyRouteRequest)
